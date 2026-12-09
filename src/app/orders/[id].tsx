@@ -1,23 +1,34 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge, Card, Logo, s as ui } from '@/components/ui';
+import { Badge, Button, Card, Logo, Notice, s as ui } from '@/components/ui';
+import { api } from '@/lib/api';
 import { useOrder, useUser } from '@/lib/data';
 import { KIND_COLOR, STATUS_COLOR, timeLabel } from '@/lib/status';
 import { C, font } from '@/lib/theme';
-import { formatMoney, openHint, STATUS_LABEL } from '@/shared/orders';
+import { displayStatus, formatMoney, openHint, STATUS_LABEL } from '@/shared/orders';
 
 export default function OrderDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useUser();
   const { order, events } = useOrder(user?.uid, id);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const feedback = async (action: 'delivered' | 'missing' | 'undo_missing') => {
+    setBusy(action); setErr(null);
+    try { await api('orders/feedback', { orderId: id, action }); } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
+  };
   const back = () => (router.canGoBack() ? router.back() : router.replace('/orders'));
 
   if (!order) {
     return <SafeAreaView style={ui.safe}><View style={ui.frame}><Pressable onPress={back} style={[ui.round, { margin: 20 }]}><Text>‹</Text></Pressable></View></SafeAreaView>;
   }
-  const [bg, fg] = STATUS_COLOR[order.status];
-  const hint = openHint(order, Date.now());
+  const now = Date.now();
+  const ds = displayStatus(order, now);
+  const [bg, fg] = STATUS_COLOR[ds];
+  const hint = openHint(order, now);
+  const askDelivery = ['ordered', 'shipped', 'delayed', 'likely_delivered'].includes(ds);
 
   return (
     <SafeAreaView style={ui.safe} edges={['top']}>
@@ -38,7 +49,27 @@ export default function OrderDetail() {
             <Meta label="Bezahlt mit" value={order.paymentMethod ?? '–'} />
             <Meta label="Bestellnr." value={order.orderNumbers[0] ?? '–'} />
           </View>
-          <Badge label={STATUS_LABEL[order.status]} bg={bg} fg={fg} />
+          <Badge label={STATUS_LABEL[ds]} bg={bg} fg={fg} />
+          {askDelivery ? (
+            <Card style={{ padding: 16, gap: 10 }}>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: C.ink }}>Ist die Lieferung angekommen?</Text>
+              <Text style={{ fontSize: 13, lineHeight: 19, color: C.ink2 }}>Viele Shops schicken keine Zustellmail – die kommt vom Paketdienst. Kurz bestätigen, dann stimmt der Status.</Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Button title="Ist angekommen" onPress={() => feedback('delivered')} loading={busy === 'delivered'} style={{ flex: 1 }} />
+                <Button title="Fehlt noch" variant="secondary" onPress={() => feedback('missing')} loading={busy === 'missing'} style={{ flex: 1 }} />
+              </View>
+            </Card>
+          ) : null}
+          {ds === 'missing' ? (
+            <Card style={{ padding: 16, gap: 10 }}>
+              <Text style={{ fontSize: 13, lineHeight: 19, color: C.ink2 }}>Du hast gemeldet, dass die Lieferung fehlt. Frag am besten beim Shop nach – die Sendungsnummer steht in der Versandmail.</Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Button title="Doch angekommen" onPress={() => feedback('delivered')} loading={busy === 'delivered'} style={{ flex: 1 }} />
+                <Button title="Meldung zurücknehmen" variant="secondary" onPress={() => feedback('undo_missing')} loading={busy === 'undo_missing'} style={{ flex: 1 }} />
+              </View>
+            </Card>
+          ) : null}
+          {err ? <Notice tone="red">{err}</Notice> : null}
 
           <Text style={{ fontSize: 12, fontWeight: '600', color: C.muted, letterSpacing: 0.3 }}>VERLAUF AUS DEINEN E-MAILS</Text>
           <View>

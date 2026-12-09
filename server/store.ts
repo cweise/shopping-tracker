@@ -31,6 +31,11 @@ export async function storeEvents(db: Firestore, uid: string, mail: RawMail, eve
     const key = shopKey(ev.shop);
     const snap = await orders.where('shopKey', '==', key).limit(60).get();
     const candidates: MatchCandidate[] = snap.docs.map((d) => ({ id: d.id, order: d.data() as OrderDoc }));
+    // Paketdienst-Mails: Bestellung über die Sendungsnummer finden, auch bei anderem Shopnamen
+    if (ev.trackingNumber && ev.trackingNumber.length >= 8) {
+      const byTracking = await orders.where('trackingNumbers', 'array-contains', ev.trackingNumber.trim()).limit(5).get();
+      for (const d of byTracking.docs) if (!candidates.some((c) => c.id === d.id)) candidates.push({ id: d.id, order: d.data() as OrderDoc });
+    }
     const matchId = findMatch(ev, mail.date, candidates);
     const ref = matchId ? orders.doc(matchId) : orders.doc();
     if (!matchId) created++;
@@ -54,7 +59,47 @@ export async function storeEvents(db: Firestore, uid: string, mail: RawMail, eve
     const all = await ref.collection('events').select('kind', 'at').get();
     const kinds = all.docs.map((d) => ({ kind: d.get('kind'), at: d.get('at') }));
     const prev = matchId ? (candidates.find((c) => c.id === matchId)!.order as OrderDoc) : null;
-    await ref.set(applyEvent(prev, ev, mail.date, kinds));
+    // Bei Paketdienst-Mails bleibt der Shopname der Bestellung erhalten
+    const next = applyEvent(prev, ev, mail.date, kinds);
+    if (prev) { next.shop = ev.kind === 'order' || ev.kind === 'preorder' ? next.shop : prev.shop; next.shopKey = prev.shopKey; }
+    await ref.set(next);
   }
   return created;
+}
+
+/** Rückmeldung des Nutzers: „Ist angekommen“, „Fehlt noch“ oder „Doch angekommen“ rückgängig. */
+export async function userFeedback(db: Firestore, uid: string, orderId: string, action: 'delivered' | 'missing' | 'undo_missing'): Promise<void> {
+  const ref = db.collection('users').doc(uid).collection('orders').doc(orderId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new Error('Bestellung nicht gefunden');
+  const order = snap.data() as OrderDoc;
+  const now = Date.now();
+  if (action === 'undo_missing') {
+    await ref.update({ userReportedMissingAt: null, updatedAt: now });
+    return;
+  }
+  const kind = action === 'delivered' ? 'delivered' : 'message';
+  const evDoc: OrderEventDoc = {
+    kind,
+    at: now,
+    title: action === 'delivered' ? 'Als angekommen bestätigt' : 'Als fehlend gemeldet',
+    detail: action === 'delivered' ? 'Von dir bestätigt' : 'Von dir gemeldet – bitte beim Shop oder Paketdienst nachfragen',
+    sender: 'Du',
+    subject: '',
+    accountId: 'manual',
+    messageId: `manual-${action}-${now}`,
+    link: null,
+    total: null,
+    currency: null,
+  };
+  await ref.collection('events').doc(`manual-${action}`).set(evDoc);
+  if (action === 'missing') {
+    await ref.update({ userReportedMissingAt: now, updatedAt: now });
+    return;
+  }
+  const all = await ref.collection('events').select('kind', 'at').get();
+  const kinds = all.docs.map((d) => ({ kind: d.get('kind'), at: d.get('at') }));
+  const ev: ExtractedEvent = { kind: 'delivered', shop: order.shop, orderNumber: null, items: [], total: null, currency: null, paymentMethod: null, carrier: null, trackingNumber: null, expectedDelivery: null, note: null };
+  const next = applyEvent(order, ev, now, kinds);
+  await ref.set({ ...next, userConfirmedDeliveredAt: now, userReportedMissingAt: null });
 }

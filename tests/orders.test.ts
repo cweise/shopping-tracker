@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyEvent, deriveStatus, findMatch, openHint, shopKey, type MatchCandidate } from '../src/shared/orders';
+import { applyEvent, deriveStatus, displayStatus, findMatch, openHint, shopKey, type MatchCandidate } from '../src/shared/orders';
 import type { ExtractedEvent, OrderDoc } from '../src/shared/types';
 
 const DAY = 86_400_000;
@@ -71,5 +71,30 @@ describe('Status und Hinweise', () => {
     const o = build([[ev({ kind: 'shipped', shop: 'Amazon', items: [{ name: 'Druckerpatronen', quantity: null, price: null }] }), T0]]);
     expect(o.missingOrderMail).toBe(true);
     expect(o.status).toBe('shipped');
+  });
+});
+
+describe('Lieferung ohne Zustellmail', () => {
+  const shipped = build([
+    [ev({ shop: 'LEGO', orderNumber: 'T1', total: 119.99, currency: 'EUR' }), T0],
+    [ev({ kind: 'shipped', shop: 'LEGO', orderNumber: 'T1', trackingNumber: '00340434512296940248', carrier: 'DHL' }), T0 + DAY],
+  ]);
+  it('ist kurz nach Versand „unterwegs“ ohne Warnung', () => {
+    expect(displayStatus(shipped, T0 + 3 * DAY)).toBe('shipped');
+    expect(openHint(shipped, T0 + 3 * DAY)?.attention).toBe(false);
+  });
+  it('gilt nach einigen Tagen als vermutlich zugestellt – ohne Warnung', () => {
+    expect(displayStatus(shipped, T0 + 10 * DAY)).toBe('likely_delivered');
+    expect(openHint(shipped, T0 + 10 * DAY)).toEqual({ text: 'Keine Zustellmail – vermutlich angekommen. Stimmt das?', attention: false });
+  });
+  it('wird zum Problem, wenn der Nutzer „Fehlt noch“ meldet', () => {
+    const o = { ...shipped, userReportedMissingAt: T0 + 9 * DAY };
+    expect(displayStatus(o, T0 + 10 * DAY)).toBe('missing');
+    expect(openHint(o, T0 + 10 * DAY)?.attention).toBe(true);
+  });
+  it('ordnet eine DHL-Mail über die Sendungsnummer zu, auch mit anderem Shopnamen', () => {
+    expect(shipped.trackingNumbers).toEqual(['00340434512296940248']);
+    const dhl = ev({ kind: 'delivered', shop: 'LEGO System A/S', trackingNumber: '0034 0434 5122 9694 0248' });
+    expect(findMatch(dhl, T0 + 3 * DAY, [{ id: 'L', order: shipped }])).toBe('L');
   });
 });

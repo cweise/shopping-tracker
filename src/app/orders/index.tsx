@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { useOrders, useUser } from '@/lib/data';
 import { monthLabel, dayLabel, STATUS_COLOR } from '@/lib/status';
 import { C, font } from '@/lib/theme';
-import { formatMoney, openHint, STATUS_LABEL } from '@/shared/orders';
+import { displayStatus, formatMoney, openHint, STATUS_LABEL } from '@/shared/orders';
 
 export default function Orders() {
   const { user } = useUser();
@@ -59,7 +59,8 @@ export default function Orders() {
               <Text style={{ paddingHorizontal: 4, fontSize: 13, fontWeight: '600', color: C.muted }}>{g.month}</Text>
               <Card>
                 {g.items.map((o, i) => {
-                  const [bg, fg] = STATUS_COLOR[o.status];
+                  const ds = displayStatus(o, now);
+                  const [bg, fg] = STATUS_COLOR[ds];
                   const hint = openHint(o, now);
                   const item = o.items.map((x) => x.name).join(', ') || o.orderNumbers[0] || '';
                   return (
@@ -75,7 +76,7 @@ export default function Orders() {
                       </View>
                       <View style={{ alignItems: 'flex-end', gap: 3 }}>
                         <Text style={{ fontSize: 14, fontWeight: '600', color: C.ink }}>{formatMoney(o.total, o.currency)}</Text>
-                        <Badge label={STATUS_LABEL[o.status]} bg={bg} fg={fg} />
+                        <Badge label={STATUS_LABEL[ds]} bg={bg} fg={fg} />
                       </View>
                     </Pressable>
                   );

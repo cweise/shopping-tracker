@@ -1,4 +1,4 @@
-import type { EventKind, ExtractedEvent, OrderDoc, OrderStatus } from './types';
+import type { DisplayStatus, EventKind, ExtractedEvent, OrderDoc, OrderStatus } from './types';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -17,6 +17,10 @@ export function shopKey(shop: string): string {
 
 export function normalizeOrderNumber(n: string): string {
   return n.replace(/^#/, '').replace(/\s+/g, '').toUpperCase();
+}
+
+export function normalizeTracking(n: string): string {
+  return n.replace(/[\s-]+/g, '').toUpperCase();
 }
 
 function tokens(s: string): Set<string> {
@@ -38,7 +42,7 @@ export function itemSimilarity(a: { name: string }[], b: { name: string }[]): nu
 
 export interface MatchCandidate {
   id: string;
-  order: Pick<OrderDoc, 'shopKey' | 'orderNumbers' | 'items' | 'orderedAt' | 'status' | 'lastEventAt' | 'total'>;
+  order: Pick<OrderDoc, 'shopKey' | 'orderNumbers' | 'trackingNumbers' | 'items' | 'orderedAt' | 'status' | 'lastEventAt' | 'total'>;
 }
 
 const FOLLOW_UP: EventKind[] = ['shipped', 'out_for_delivery', 'delivered', 'delayed', 'pickup_ready', 'return_requested', 'return_received', 'refund', 'cancelled', 'invoice', 'payment', 'message'];
@@ -52,6 +56,12 @@ const FOLLOW_UP: EventKind[] = ['shipped', 'out_for_delivery', 'delivered', 'del
  */
 export function findMatch(ev: ExtractedEvent, at: number, candidates: MatchCandidate[]): string | null {
   const key = shopKey(ev.shop);
+  // Sendungsnummer ist eindeutig – damit finden auch DHL-/Hermes-Mails ihre Bestellung, egal wie der Shop dort heißt
+  if (ev.trackingNumber && ev.trackingNumber.length >= 8) {
+    const t = normalizeTracking(ev.trackingNumber);
+    const hit = candidates.find((c) => (c.order.trackingNumbers ?? []).some((x) => normalizeTracking(x) === t));
+    if (hit) return hit.id;
+  }
   if (ev.orderNumber) {
     const n = normalizeOrderNumber(ev.orderNumber);
     const hit = candidates.find((c) => c.order.orderNumbers.some((o) => normalizeOrderNumber(o) === n));
@@ -113,13 +123,15 @@ export function deriveStatus(kinds: { kind: EventKind; at: number }[]): OrderSta
   }
 }
 
-export const STATUS_LABEL: Record<OrderStatus, string> = {
+export const STATUS_LABEL: Record<DisplayStatus, string> = {
   ordered: 'Bestellt',
   preorder: 'Vorbestellt',
   shipped: 'Unterwegs',
   delayed: 'Verzögert',
   pickup_ready: 'Abholbereit',
   delivered: 'Zugestellt',
+  likely_delivered: 'Vermutlich zugestellt',
+  missing: 'Lieferung fehlt',
   return_requested: 'Retoure angemeldet',
   returned: 'Retoure angekommen',
   refunded: 'Erstattet',
@@ -143,10 +155,36 @@ export const EVENT_TITLE: Record<EventKind, string> = {
   message: 'Nachricht vom Shop',
 };
 
+/** Nach so vielen Tagen ohne Zustellmail gilt eine versendete Bestellung als vermutlich angekommen. */
+export const LIKELY_DELIVERED_DAYS = 6;
+
+type HintFields = Pick<OrderDoc, 'status' | 'orderedAt' | 'shippedAt' | 'lastEventAt' | 'returnRequestedAt' | 'returnReceivedAt' | 'missingOrderMail' | 'expectedDelivery' | 'userReportedMissingAt'>;
+
+/**
+ * Status für die Anzeige. Viele Shops schicken keine Zustellmail (die kommt vom Paketdienst und
+ * wird oft gelöscht). Deshalb gilt eine versendete Bestellung nach ein paar Tagen als
+ * „vermutlich zugestellt“ – außer der Nutzer hat „Fehlt noch“ gemeldet.
+ */
+export function displayStatus(o: HintFields, now: number): DisplayStatus {
+  const open = o.status === 'shipped' || o.status === 'delayed' || o.status === 'ordered';
+  if (open && o.userReportedMissingAt) return 'missing';
+  if (o.status === 'shipped' || o.status === 'delayed') {
+    const ref = o.status === 'delayed' ? o.lastEventAt : (o.shippedAt ?? o.lastEventAt);
+    const expected = o.expectedDelivery ? Date.parse(o.expectedDelivery) : NaN;
+    const pastExpected = !Number.isNaN(expected) && now > expected + 2 * DAY;
+    if (pastExpected || now - ref > LIKELY_DELIVERED_DAYS * DAY) return 'likely_delivered';
+  }
+  return o.status;
+}
+
 /** „Noch offen“-Hinweis für Detail und Liste; null = alles gut. */
-export function openHint(o: Pick<OrderDoc, 'status' | 'orderedAt' | 'shippedAt' | 'returnRequestedAt' | 'returnReceivedAt' | 'missingOrderMail' | 'expectedDelivery'>, now: number): { text: string; attention: boolean } | null {
+export function openHint(o: HintFields, now: number): { text: string; attention: boolean } | null {
   const days = (t: number | null) => (t ? Math.floor((now - t) / DAY) : 0);
-  switch (o.status) {
+  switch (displayStatus(o, now)) {
+    case 'missing':
+      return { text: 'Du hast gemeldet, dass die Lieferung noch fehlt.', attention: true };
+    case 'likely_delivered':
+      return { text: 'Keine Zustellmail – vermutlich angekommen. Stimmt das?', attention: false };
     case 'ordered':
       return days(o.orderedAt) > 10
         ? { text: `Seit ${days(o.orderedAt)} Tagen keine Versandmail.`, attention: true }
@@ -154,9 +192,7 @@ export function openHint(o: Pick<OrderDoc, 'status' | 'orderedAt' | 'shippedAt' 
     case 'preorder':
       return { text: o.expectedDelivery ? `Vorbestellt – Lieferung ab ${formatIsoDate(o.expectedDelivery)}.` : 'Vorbestellt – Versand folgt.', attention: false };
     case 'shipped':
-      return days(o.shippedAt) > 7
-        ? { text: `Seit ${days(o.shippedAt)} Tagen unterwegs – keine Zustellmail.`, attention: true }
-        : { text: o.expectedDelivery ? `Zustellung erwartet am ${formatIsoDate(o.expectedDelivery)}.` : 'Zustellung steht noch aus.', attention: false };
+      return { text: o.expectedDelivery ? `Zustellung erwartet am ${formatIsoDate(o.expectedDelivery)}.` : 'Zustellung steht noch aus.', attention: false };
     case 'delayed':
       return { text: 'Der Versanddienst hat eine Verzögerung gemeldet.', attention: true };
     case 'pickup_ready':
@@ -193,6 +229,7 @@ export function applyEvent(prev: OrderDoc | null, ev: ExtractedEvent, at: number
     shop: ev.shop,
     shopKey: shopKey(ev.shop),
     orderNumbers: [],
+    trackingNumbers: [],
     items: [],
     total: null,
     currency: null,
@@ -205,12 +242,18 @@ export function applyEvent(prev: OrderDoc | null, ev: ExtractedEvent, at: number
     returnReceivedAt: null,
     refundedAt: null,
     expectedDelivery: null,
+    userConfirmedDeliveredAt: null,
+    userReportedMissingAt: null,
     missingOrderMail: !(ev.kind === 'order' || ev.kind === 'preorder'),
     lastEventAt: at,
     eventCount: 0,
     updatedAt: at,
   };
-  const o: OrderDoc = { ...base, orderNumbers: [...base.orderNumbers], items: [...base.items] };
+  const o: OrderDoc = { ...base, orderNumbers: [...base.orderNumbers], trackingNumbers: [...(base.trackingNumbers ?? [])], items: [...base.items] };
+  if (ev.trackingNumber && ev.trackingNumber.length >= 8) {
+    const t = ev.trackingNumber.trim();
+    if (!o.trackingNumbers!.some((x) => normalizeTracking(x) === normalizeTracking(t))) o.trackingNumbers!.push(t);
+  }
   if (ev.orderNumber) {
     const n = ev.orderNumber.trim();
     if (!o.orderNumbers.some((x) => normalizeOrderNumber(x) === normalizeOrderNumber(n))) o.orderNumbers.push(n);

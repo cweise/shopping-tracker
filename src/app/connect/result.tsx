@@ -2,14 +2,14 @@ import { router } from 'expo-router';
 import { Text, View } from 'react-native';
 import { Button, Card, H1, Screen, StepHeader } from '@/components/ui';
 import { useOrders, useUser } from '@/lib/data';
-import { openHint } from '@/shared/orders';
+import { displayStatus, openHint } from '@/shared/orders';
 import { C } from '@/lib/theme';
 
 export default function Result() {
   const { user } = useUser();
   const { items: orders } = useOrders(user?.uid);
   const now = Date.now();
-  const underway = orders.filter((o) => ['ordered', 'preorder', 'shipped', 'delayed', 'pickup_ready'].includes(o.status)).length;
+  const underway = orders.filter((o) => ['ordered', 'preorder', 'shipped', 'delayed', 'pickup_ready', 'missing'].includes(displayStatus(o, now))).length;
   const returns = orders.filter((o) => ['return_requested', 'returned'].includes(o.status)).length;
   const attention = orders.filter((o) => openHint(o, now)?.attention).length;
   return (
