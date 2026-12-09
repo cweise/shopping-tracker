@@ -12,7 +12,12 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify(body ?? {}),
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? `Fehler ${res.status}`);
+  const raw = await res.text();
+  let data: unknown = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch { /* keine JSON-Antwort, z. B. Absturz der Server-Funktion */ }
+  if (!res.ok) {
+    const msg = (data as { error?: string }).error ?? (raw.slice(0, 160) || `Fehler ${res.status}`);
+    throw new Error(`${msg} (HTTP ${res.status})`);
+  }
   return data as T;
 }
