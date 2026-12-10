@@ -63,6 +63,8 @@ export type DisplayStatus = OrderStatus | 'unclear' | 'missing';
 export interface OrderDoc {
   shop: string;
   shopKey: string;
+  /** Absender-Domains des Shops (z. B. ganzoo.de) – verbinden Mails mit unterschiedlichem Firmennamen */
+  shopDomains?: string[];
   orderNumbers: string[];
   /** Sendungsnummern aus Versand-/Paketdienst-Mails – verknüpfen DHL & Co. mit der Bestellung */
   trackingNumbers?: string[];
@@ -102,6 +104,9 @@ export interface OrderEventDoc {
   link: string | null;
   total: number | null;
   currency: string | null;
+  /** vollständiges Erkennungsergebnis (für spätere Neuzuordnung ohne KI) */
+  extracted?: ExtractedEvent | null;
+  shopDomain?: string | null;
 }
 
 export type MailProvider = 'gmail' | 'outlook' | 'webde' | 'gmx' | 'tonline' | 'icloud' | 'yahoo' | 'other';

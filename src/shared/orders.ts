@@ -3,16 +3,45 @@ import type { DisplayStatus, EventKind, ExtractedEvent, OrderDoc, OrderStatus } 
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Normalisierter Shop-Schlüssel, damit „Amazon.de“, „amazon“ und „Amazon EU“ zusammenfallen. */
+/**
+ * Normalisierter Shop-Schlüssel ohne Trennzeichen, damit „Edel-Optics“, „Edeloptics GmbH“
+ * und „edel optics“ gleich sind, ebenso „Amazon.de“ und „Amazon EU S.a.r.l.“.
+ */
 export function shopKey(shop: string): string {
   const s = shop
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/\b(gmbh|ag|kg|ohg|ug|se|ltd|inc|llc|s\.?a\.?r?\.?l\.?|co|eu|europe|deutschland|germany|online|shop|store|kundenservice|customer service)\b/g, ' ')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ß/g, 'ss')
     .replace(/\.(de|com|net|org|eu|at|ch|co\.uk|it|fr|nl)\b/g, ' ')
+    .replace(/\b(gmbh|ag|kg|ohg|ug|se|ltd|inc|llc|s\.?a\.?r?\.?l\.?|co|eu|europe|deutschland|germany|online|shop|store|kundenservice|customer service|service|team)\b/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
-  return s.split(' ').filter(Boolean).slice(0, 3).join('-') || 'unbekannt';
+  return s.split(' ').filter(Boolean).slice(0, 3).join('') || 'unbekannt';
+}
+
+/** Absender-Domains, die nichts über den Shop aussagen (Versand, Zahlung, Shop-Plattformen, Webmailer). */
+const NEUTRAL_DOMAINS = ['shopifyemail.com', 'paypal.de', 'paypal.com', 'dhl.de', 'dhl.com', 'ups.com', 'dpd.de', 'dpd.com', 'hermesworld.com', 'myhermes.de', 'gls-group.eu', 'gls-pakete.de', 'klarna.com', 'klarna.de', 'unzer.com', 'sendcloud.sc', 'parcellab.com', 'picqerapp.com', 'stripe.com', 'gmail.com', 'googlemail.com', 'web.de', 'gmx.de', 'gmx.net', 't-online.de', 'icloud.com', 'outlook.com', 'hotmail.com', 'sovendus.com'];
+
+/** Kern-Domain des Absenders (z. B. „service@mail.ganzoo.de“ → „ganzoo.de“), null bei neutralen Absendern. */
+export function shopDomain(fromAddress: string): string | null {
+  const host = (fromAddress.split('@')[1] ?? '').toLowerCase();
+  const parts = host.split('.').filter(Boolean);
+  if (parts.length < 2) return null;
+  const twoLevel = /^(co|com|org|net)\.[a-z]{2}$/.test(parts.slice(-2).join('.'));
+  const base = parts.slice(twoLevel ? -3 : -2).join('.');
+  return NEUTRAL_DOMAINS.includes(base) ? null : base;
+}
+
+/** Gehören Ereignis und Bestellung zum selben Shop? Gleiche Absender-Domain oder (fast) gleicher Name. */
+export function sameShop(evShop: string, evDomain: string | null, order: { shopKey: string; shopDomains?: string[] }): boolean {
+  if (evDomain && (order.shopDomains ?? []).includes(evDomain)) return true;
+  const a = shopKey(evShop);
+  const b = order.shopKey.replace(/-/g, ''); // ältere Schlüssel hatten Bindestriche
+  if (a === b) return true;
+  // „ganzoo“ ↔ „ganzooparacord“: einer ist der Anfang des anderen (mind. 5 Zeichen)
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return short.length >= 5 && long.startsWith(short);
 }
 
 export function normalizeOrderNumber(n: string): string {
@@ -42,7 +71,7 @@ export function itemSimilarity(a: { name: string }[], b: { name: string }[]): nu
 
 export interface MatchCandidate {
   id: string;
-  order: Pick<OrderDoc, 'shopKey' | 'orderNumbers' | 'trackingNumbers' | 'items' | 'orderedAt' | 'status' | 'lastEventAt' | 'total'>;
+  order: Pick<OrderDoc, 'shopKey' | 'shopDomains' | 'orderNumbers' | 'trackingNumbers' | 'items' | 'orderedAt' | 'status' | 'lastEventAt' | 'total' | 'missingOrderMail'>;
 }
 
 const FOLLOW_UP: EventKind[] = ['shipped', 'out_for_delivery', 'delivered', 'delayed', 'pickup_ready', 'return_requested', 'return_received', 'refund', 'cancelled', 'invoice', 'payment', 'message'];
@@ -54,8 +83,7 @@ const FOLLOW_UP: EventKind[] = ['shipped', 'out_for_delivery', 'delivered', 'del
  *    bevorzugt mit ähnlichen Artikeln oder gleichem Betrag
  * Gibt null zurück, wenn eine neue Bestellung angelegt werden soll.
  */
-export function findMatch(ev: ExtractedEvent, at: number, candidates: MatchCandidate[]): string | null {
-  const key = shopKey(ev.shop);
+export function findMatch(ev: ExtractedEvent, at: number, candidates: MatchCandidate[], domain: string | null = null): string | null {
   // Sendungsnummer ist eindeutig – damit finden auch DHL-/Hermes-Mails ihre Bestellung, egal wie der Shop dort heißt
   if (ev.trackingNumber && ev.trackingNumber.length >= 8) {
     const t = normalizeTracking(ev.trackingNumber);
@@ -66,24 +94,37 @@ export function findMatch(ev: ExtractedEvent, at: number, candidates: MatchCandi
     const n = normalizeOrderNumber(ev.orderNumber);
     const hit = candidates.find((c) => c.order.orderNumbers.some((o) => normalizeOrderNumber(o) === n));
     if (hit) return hit.id;
-    // Eine neue Bestellnummer bei einer Bestellmail ist immer eine neue Bestellung.
-    if (ev.kind === 'order' || ev.kind === 'preorder') return null;
+  }
+  if (ev.kind === 'order' || ev.kind === 'preorder') {
+    // Mails kommen oft neueste zuerst: Versand oder Rechnung wurde schon als Bestellung „ohne Bestellmail“ angelegt.
+    // Die Bestellmail gehört dann zu genau dieser Bestellung – wenn Shop, Zeitraum und Inhalt passen.
+    const orphans = candidates
+      .filter((c) => c.order.missingOrderMail && sameShop(ev.shop, domain, c.order))
+      .filter((c) => c.order.orderedAt >= at - DAY && c.order.orderedAt - at <= 45 * DAY)
+      .filter((c) => !ev.orderNumber || !c.order.orderNumbers.length || c.order.orderNumbers.some((o) => normalizeOrderNumber(o) === normalizeOrderNumber(ev.orderNumber!)))
+      .map((c) => ({ id: c.id, score: itemSimilarity(ev.items, c.order.items) * 2 + (ev.total != null && c.order.total != null && Math.abs(ev.total - c.order.total) < 0.01 ? 1.5 : 0) }))
+      .sort((a, b) => b.score - a.score);
+    if (orphans.length === 1 || (orphans.length > 1 && orphans[0].score >= 0.8 && orphans[0].score > orphans[1].score)) return orphans[0].id;
+    return null;
   }
   if (!FOLLOW_UP.includes(ev.kind)) return null;
 
   const window = ev.kind === 'refund' || ev.kind === 'return_received' ? 120 * DAY : 60 * DAY;
   const pool = candidates
-    .filter((c) => c.order.shopKey === key)
+    .filter((c) => sameShop(ev.shop, domain, c.order))
     .filter((c) => c.order.orderedAt <= at + DAY && at - c.order.orderedAt <= window)
-    .filter((c) => !['cancelled', 'refunded'].includes(c.order.status));
+    .filter((c) => !['cancelled', 'refunded'].includes(c.order.status))
+    // anderer Betrag und andere Artikel → gehört nicht dazu (z. B. App-Abo-Rechnung neben Geräte-Bestellung)
+    .filter((c) => !(ev.total != null && c.order.total != null && Math.abs(ev.total - c.order.total) > Math.max(1, c.order.total * 0.02)
+      && itemSimilarity(ev.items, c.order.items) < 0.3 && ev.kind !== 'refund'));
   if (!pool.length) return null;
 
   const scored = pool.map((c) => {
     let score = 0;
     score += itemSimilarity(ev.items, c.order.items) * 2;
     if (ev.total != null && c.order.total != null && Math.abs(ev.total - c.order.total) < 0.01) score += 1.5;
-    // Bestellung mit anderer Nummer ist eher nicht gemeint
-    if (ev.orderNumber && c.order.orderNumbers.length) score -= 1;
+    // Andere Nummer: bei Versand/Retoure ein Gegenargument; Rechnungen und Zahlungen haben oft eigene Nummern
+    if (ev.orderNumber && c.order.orderNumbers.length && !['invoice', 'payment', 'message'].includes(ev.kind)) score -= 1;
     // jüngere Bestellungen leicht bevorzugen
     score += Math.max(0, 1 - (at - c.order.orderedAt) / window) * 0.3;
     return { id: c.id, score };
@@ -224,7 +265,7 @@ export function formatMoney(v: number | null, currency: string | null): string {
 }
 
 /** Wendet ein Ereignis auf eine (neue oder bestehende) Bestellung an. Reine Funktion, gut testbar. */
-export function applyEvent(prev: OrderDoc | null, ev: ExtractedEvent, at: number, allKinds: { kind: EventKind; at: number }[]): OrderDoc {
+export function applyEvent(prev: OrderDoc | null, ev: ExtractedEvent, at: number, allKinds: { kind: EventKind; at: number }[], domain: string | null = null): OrderDoc {
   const base: OrderDoc = prev ?? {
     shop: ev.shop,
     shopKey: shopKey(ev.shop),
@@ -249,7 +290,8 @@ export function applyEvent(prev: OrderDoc | null, ev: ExtractedEvent, at: number
     eventCount: 0,
     updatedAt: at,
   };
-  const o: OrderDoc = { ...base, orderNumbers: [...base.orderNumbers], trackingNumbers: [...(base.trackingNumbers ?? [])], items: [...base.items] };
+  const o: OrderDoc = { ...base, orderNumbers: [...base.orderNumbers], trackingNumbers: [...(base.trackingNumbers ?? [])], shopDomains: [...(base.shopDomains ?? [])], items: [...base.items] };
+  if (domain && !o.shopDomains!.includes(domain)) o.shopDomains!.push(domain);
   if (ev.trackingNumber && ev.trackingNumber.length >= 8) {
     const t = ev.trackingNumber.trim();
     if (!o.trackingNumbers!.some((x) => normalizeTracking(x) === normalizeTracking(t))) o.trackingNumbers!.push(t);

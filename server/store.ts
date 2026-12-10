@@ -1,5 +1,5 @@
 import type { Firestore } from 'firebase-admin/firestore';
-import { applyEvent, EVENT_TITLE, findMatch, shopKey, type MatchCandidate } from '../src/shared/orders';
+import { applyEvent, EVENT_TITLE, findMatch, shopDomain, type MatchCandidate } from '../src/shared/orders';
 import type { ExtractedEvent, OrderDoc, OrderEventDoc } from '../src/shared/types';
 import { shortHash } from './crypto';
 import type { RawMail } from './mail/types';
@@ -28,15 +28,18 @@ export async function storeEvents(db: Firestore, uid: string, mail: RawMail, eve
   let created = 0;
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
-    const key = shopKey(ev.shop);
-    const snap = await orders.where('shopKey', '==', key).limit(60).get();
+    // Kandidaten: alle Bestellungen rund um das Mail-Datum – der Shop-Vergleich passiert danach (Name ODER Domain),
+    // weil derselbe Shop in verschiedenen Mails unterschiedlich heißt („Ganzoo OHG“ / „Ganzoo Paracord“).
+    const DAY = 86_400_000;
+    const snap = await orders.where('orderedAt', '>=', mail.date - 150 * DAY).where('orderedAt', '<=', mail.date + 60 * DAY).limit(400).get();
     const candidates: MatchCandidate[] = snap.docs.map((d) => ({ id: d.id, order: d.data() as OrderDoc }));
+    const domain = shopDomain(mail.from);
     // Paketdienst-Mails: Bestellung über die Sendungsnummer finden, auch bei anderem Shopnamen
     if (ev.trackingNumber && ev.trackingNumber.length >= 8) {
       const byTracking = await orders.where('trackingNumbers', 'array-contains', ev.trackingNumber.trim()).limit(5).get();
       for (const d of byTracking.docs) if (!candidates.some((c) => c.id === d.id)) candidates.push({ id: d.id, order: d.data() as OrderDoc });
     }
-    const matchId = findMatch(ev, mail.date, candidates);
+    const matchId = findMatch(ev, mail.date, candidates, domain);
     const ref = matchId ? orders.doc(matchId) : orders.doc();
     if (!matchId) created++;
 
@@ -52,6 +55,9 @@ export async function storeEvents(db: Firestore, uid: string, mail: RawMail, eve
       link: mail.link,
       total: ev.total,
       currency: ev.currency,
+      // vollständige Erkennung aufheben – damit lässt sich später neu zuordnen, ohne die KI erneut zu fragen
+      extracted: ev,
+      shopDomain: domain,
     };
     const evRef = ref.collection('events').doc(shortHash(`${mail.accountId}|${mail.id}|${i}`));
     await evRef.set(evDoc);
@@ -60,7 +66,7 @@ export async function storeEvents(db: Firestore, uid: string, mail: RawMail, eve
     const kinds = all.docs.map((d) => ({ kind: d.get('kind'), at: d.get('at') }));
     const prev = matchId ? (candidates.find((c) => c.id === matchId)!.order as OrderDoc) : null;
     // Bei Paketdienst-Mails bleibt der Shopname der Bestellung erhalten
-    const next = applyEvent(prev, ev, mail.date, kinds);
+    const next = applyEvent(prev, ev, mail.date, kinds, domain);
     if (prev) { next.shop = ev.kind === 'order' || ev.kind === 'preorder' ? next.shop : prev.shop; next.shopKey = prev.shopKey; }
     await ref.set(next);
   }
@@ -91,6 +97,8 @@ export async function userFeedback(db: Firestore, uid: string, orderId: string, 
     link: null,
     total: null,
     currency: null,
+    extracted: null,
+    shopDomain: null,
   };
   await ref.collection('events').doc(`manual-${action}`).set(evDoc);
   if (action === 'missing') {
@@ -102,4 +110,21 @@ export async function userFeedback(db: Firestore, uid: string, orderId: string, 
   const ev: ExtractedEvent = { kind: 'delivered', shop: order.shop, orderNumber: null, items: [], total: null, currency: null, paymentMethod: null, carrier: null, trackingNumber: null, expectedDelivery: null, note: null };
   const next = applyEvent(order, ev, now, kinds);
   await ref.set({ ...next, userConfirmedDeliveredAt: now, userReportedMissingAt: null });
+}
+
+/** Alle erkannten Bestellungen löschen und die Postfächer neu einlesen lassen (z. B. nach besserer Zuordnung). */
+export async function resetOrders(db: Firestore, uid: string): Promise<void> {
+  const user = db.collection('users').doc(uid);
+  await db.recursiveDelete(user.collection('orders'));
+  await db.recursiveDelete(user.collection('processed'));
+  const accounts = await user.collection('accounts').get();
+  for (const a of accounts.docs) {
+    await a.ref.update({
+      lastSyncAt: null,
+      cursor: { imapLastUid: {} },
+      runStartedAt: null,
+      lockUntil: 0,
+      sync: { phase: 'idle', checked: 0, candidates: 0, ordersFound: 0, startedAt: null, finishedAt: null, error: null },
+    });
+  }
 }

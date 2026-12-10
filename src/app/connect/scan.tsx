@@ -3,16 +3,20 @@ import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, H1, Notice, ProgressBar, Screen, Small, StepHeader } from '@/components/ui';
 import { api } from '@/lib/api';
-import { useAccount, useOrders, useUser } from '@/lib/data';
+import { useAccounts, useOrders, useUser } from '@/lib/data';
 import { formatMoney } from '@/shared/orders';
 import type { SyncState } from '@/shared/types';
 import { C } from '@/lib/theme';
 
 // Ruft /api/sync so lange auf, bis alles durchsucht ist. Fortschritt kommt live aus Firestore.
 export default function Scan() {
+  // account=all: alle Postfächer (z. B. nach „Bestellungen neu einlesen“)
   const { account } = useLocalSearchParams<{ account: string }>();
+  const all = !account || account === 'all';
   const { user } = useUser();
-  const acc = useAccount(user?.uid, account);
+  const { items: accounts } = useAccounts(user?.uid);
+  const relevant = accounts.filter((a) => all || a.id === account);
+  const sum = (k: 'checked' | 'candidates') => relevant.reduce((n, a) => n + (a.sync?.[k] ?? 0), 0);
   const { items: orders } = useOrders(user?.uid);
   const [err, setErr] = useState<string | null>(null);
   const [rounds, setRounds] = useState(0);
@@ -25,10 +29,10 @@ export default function Scan() {
     (async () => {
       try {
         for (let i = 0; i < 200; i++) {
-          const r = await api<{ done: boolean; accounts: Record<string, SyncState> }>('sync', { accountId: account });
+          const r = await api<{ done: boolean; accounts: Record<string, SyncState> }>('sync', all ? {} : { accountId: account });
           setRounds(i + 1);
-          const st = r.accounts[account];
-          if (st?.phase === 'error') { setErr(st.error ?? 'Unbekannter Fehler'); return; }
+          const failed = Object.values(r.accounts).find((st) => st?.phase === 'error');
+          if (failed) { setErr(failed.error ?? 'Unbekannter Fehler'); return; }
           if (r.done) { router.replace('/connect/result'); return; }
         }
       } catch (e) {
@@ -37,11 +41,11 @@ export default function Scan() {
         running.current = false;
       }
     })();
-  }, [user, account, attempt]);
+  }, [user, account, all, attempt]);
 
-  const st = acc?.sync;
+  const doneAll = relevant.length > 0 && relevant.every((a) => a.sync?.phase === 'done');
   // Fortschritt ist eine Schätzung: wir kennen die Gesamtzahl vorher nicht
-  const pct = st?.phase === 'done' ? 100 : Math.min(95, 8 + rounds * 9 + (st?.checked ?? 0) / 20);
+  const pct = doneAll ? 100 : Math.min(95, 8 + rounds * 9 + sum('checked') / 20);
 
   return (
     <Screen header={<StepHeader step={6} total={7} />} footer={err ? <Button title="Noch einmal versuchen" onPress={() => { setErr(null); setAttempt((a) => a + 1); }} /> : undefined}>
@@ -49,8 +53,8 @@ export default function Scan() {
         <H1>Deine Bestellungen werden gesucht …</H1>
         <ProgressBar value={pct} />
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Stat n={st?.checked ?? 0} label="Mails geprüft" />
-          <Stat n={st?.candidates ?? 0} label="Shop-Mails" />
+          <Stat n={sum('checked')} label="Mails geprüft" />
+          <Stat n={sum('candidates')} label="Shop-Mails" />
           <Stat n={orders.length} label="Bestellungen" green />
         </View>
         <View style={{ gap: 8 }}>
