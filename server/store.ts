@@ -74,7 +74,7 @@ export async function storeEvents(db: Firestore, uid: string, mail: RawMail, eve
 }
 
 /** Rückmeldung des Nutzers: „Ist angekommen“, „Fehlt noch“ oder „Doch angekommen“ rückgängig. */
-export async function userFeedback(db: Firestore, uid: string, orderId: string, action: 'delivered' | 'missing' | 'undo_missing'): Promise<void> {
+export async function userFeedback(db: Firestore, uid: string, orderId: string, action: 'delivered' | 'picked_up' | 'missing' | 'undo_missing'): Promise<void> {
   const ref = db.collection('users').doc(uid).collection('orders').doc(orderId);
   const snap = await ref.get();
   if (!snap.exists) throw new Error('Bestellung nicht gefunden');
@@ -84,12 +84,13 @@ export async function userFeedback(db: Firestore, uid: string, orderId: string, 
     await ref.update({ userReportedMissingAt: null, updatedAt: now });
     return;
   }
-  const kind = action === 'delivered' ? 'delivered' : 'message';
+  const confirm = action === 'delivered' || action === 'picked_up';
+  const kind = confirm ? 'delivered' : 'message';
   const evDoc: OrderEventDoc = {
     kind,
     at: now,
-    title: action === 'delivered' ? 'Als angekommen bestätigt' : 'Als fehlend gemeldet',
-    detail: action === 'delivered' ? 'Von dir bestätigt' : 'Von dir gemeldet – bitte beim Shop oder Paketdienst nachfragen',
+    title: action === 'picked_up' ? 'Als abgeholt bestätigt' : action === 'delivered' ? 'Als angekommen bestätigt' : 'Als fehlend gemeldet',
+    detail: confirm ? 'Von dir bestätigt' : 'Von dir gemeldet – bitte beim Shop oder Paketdienst nachfragen',
     sender: 'Du',
     subject: '',
     accountId: 'manual',

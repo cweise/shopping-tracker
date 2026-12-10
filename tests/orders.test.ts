@@ -103,3 +103,10 @@ describe('Lieferung ohne Zustellmail – kein Raten', () => {
     expect(findMatch(dhl, T0 + 3 * DAY, [{ id: 'L', order: shipped }])).toBe('L');
   });
 });
+
+describe('Abholung', () => {
+  it('Bestätigung „Abgeholt“ macht aus Abholbereit Angekommen', () => {
+    const kinds = [{ kind: 'order' as const, at: T0 }, { kind: 'pickup_ready' as const, at: T0 + DAY }, { kind: 'delivered' as const, at: T0 + 2 * DAY }];
+    expect(deriveStatus(kinds)).toBe('delivered');
+  });
+});
