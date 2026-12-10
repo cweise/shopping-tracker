@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { signOut } from 'firebase/auth';
-import { Pressable, Text, View } from 'react-native';
-import { Button, Card, H1, Logo, Screen, Small } from '@/components/ui';
+import { useState } from 'react';
+import { Alert, Platform, Pressable, Text, View } from 'react-native';
+import { Button, Card, H1, Logo, Notice, Screen, Small } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAccounts, useUser } from '@/lib/data';
 import { auth } from '@/lib/firebase';
@@ -12,6 +13,21 @@ import { C } from '@/lib/theme';
 export default function Settings() {
   const { user } = useUser();
   const { items } = useAccounts(user?.uid);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const reread = async () => {
+    setBusy(true); setErr(null);
+    try {
+      await api('orders/reset', {});
+      router.replace('/connect/scan?account=all');
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  const askReread = () => {
+    const text = 'Alle erkannten Bestellungen werden gelöscht und aus deinen Mails neu eingelesen. Deine Postfächer bleiben verbunden. Bestätigungen wie „Ist angekommen“ gehen dabei verloren.';
+    if (Platform.OS === 'web') { if (window.confirm(text)) reread(); return; }
+    Alert.alert('Bestellungen neu einlesen?', text, [{ text: 'Abbrechen', style: 'cancel' }, { text: 'Neu einlesen', style: 'destructive', onPress: reread }]);
+  };
   return (
     <Screen header={
       <View style={{ paddingHorizontal: 20, paddingTop: 12 }}>
@@ -42,6 +58,12 @@ export default function Settings() {
         <Pressable accessibilityRole="button" onPress={() => router.push('/connect/provider')} style={{ minHeight: 52, justifyContent: 'center', paddingHorizontal: 16 }}>
           <Text style={{ color: C.accent, fontSize: 14, fontWeight: '600' }}>+ Weiteres Postfach hinzufügen</Text>
         </Pressable>
+      </Card>
+      <Card style={{ padding: 16, gap: 10 }}>
+        <Text style={{ fontSize: 15, fontWeight: '600', color: C.ink }}>Bestellungen neu einlesen</Text>
+        <Small>Sinnvoll nach einem Update der Erkennung, z. B. wenn Bestellungen doppelt auftauchen.</Small>
+        <Button title="Neu einlesen" variant="secondary" onPress={askReread} loading={busy} />
+        {err ? <Notice tone="red">{err}</Notice> : null}
       </Card>
       <Card style={{ padding: 16, gap: 6 }}>
         <Text style={{ fontSize: 15, fontWeight: '600', color: C.ink }}>Zahlungen abgleichen</Text>
