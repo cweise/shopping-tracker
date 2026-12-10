@@ -8,7 +8,7 @@ export const STATUS_COLOR: Record<DisplayStatus, [string, string]> = {
   delayed: [C.dangerSoft, C.danger],
   pickup_ready: [C.warnSoft, C.warn],
   delivered: [C.accentSoft, C.accent],
-  likely_delivered: [C.accentSoft, C.accent],
+  unclear: [C.warnSoft, C.warn],
   missing: [C.dangerSoft, C.danger],
   return_requested: [C.purpleSoft, C.purple],
   returned: [C.purpleSoft, C.purple],

@@ -74,7 +74,7 @@ describe('Status und Hinweise', () => {
   });
 });
 
-describe('Lieferung ohne Zustellmail', () => {
+describe('Lieferung ohne Zustellmail – kein Raten', () => {
   const shipped = build([
     [ev({ shop: 'LEGO', orderNumber: 'T1', total: 119.99, currency: 'EUR' }), T0],
     [ev({ kind: 'shipped', shop: 'LEGO', orderNumber: 'T1', trackingNumber: '00340434512296940248', carrier: 'DHL' }), T0 + DAY],
@@ -83,9 +83,14 @@ describe('Lieferung ohne Zustellmail', () => {
     expect(displayStatus(shipped, T0 + 3 * DAY)).toBe('shipped');
     expect(openHint(shipped, T0 + 3 * DAY)?.attention).toBe(false);
   });
-  it('gilt nach einigen Tagen als vermutlich zugestellt – ohne Warnung', () => {
-    expect(displayStatus(shipped, T0 + 10 * DAY)).toBe('likely_delivered');
-    expect(openHint(shipped, T0 + 10 * DAY)).toEqual({ text: 'Keine Zustellmail – vermutlich angekommen. Stimmt das?', attention: false });
+  it('rät nicht: nach 6 Tagen ohne neue Mail ist der Status „unklar“', () => {
+    expect(displayStatus(shipped, T0 + 10 * DAY)).toBe('unclear');
+    expect(openHint(shipped, T0 + 10 * DAY)).toEqual({ text: 'Seit 9 Tagen keine neue Mail – ob die Lieferung angekommen ist, geht aus deinen Mails nicht hervor.', attention: true });
+  });
+  it('ist auch ohne Versandmail nach 10 Tagen „unklar“', () => {
+    const ordered = build([[ev({ shop: 'Sneakerei', orderNumber: 'S1' }), T0]]);
+    expect(displayStatus(ordered, T0 + 5 * DAY)).toBe('ordered');
+    expect(displayStatus(ordered, T0 + 11 * DAY)).toBe('unclear');
   });
   it('wird zum Problem, wenn der Nutzer „Fehlt noch“ meldet', () => {
     const o = { ...shipped, userReportedMissingAt: T0 + 9 * DAY };

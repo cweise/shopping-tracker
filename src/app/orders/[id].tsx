@@ -26,9 +26,9 @@ export default function OrderDetail() {
   }
   const now = Date.now();
   const ds = displayStatus(order, now);
-  const [bg, fg] = STATUS_COLOR[ds];
+  const [bg] = STATUS_COLOR[ds];
   const hint = openHint(order, now);
-  const askDelivery = ['ordered', 'shipped', 'delayed', 'likely_delivered'].includes(ds);
+  const askDelivery = ds === 'unclear';
 
   return (
     <SafeAreaView style={ui.safe} edges={['top']}>
@@ -49,11 +49,11 @@ export default function OrderDetail() {
             <Meta label="Bezahlt mit" value={order.paymentMethod ?? '–'} />
             <Meta label="Bestellnr." value={order.orderNumbers[0] ?? '–'} />
           </View>
-          <Badge label={STATUS_LABEL[ds]} bg={bg} fg={fg} />
+          <Badge label={STATUS_LABEL[ds]} bg={bg} fg={C.ink} />
           {askDelivery ? (
             <Card style={{ padding: 16, gap: 10 }}>
               <Text style={{ fontSize: 15, fontWeight: '600', color: C.ink }}>Ist die Lieferung angekommen?</Text>
-              <Text style={{ fontSize: 13, lineHeight: 19, color: C.ink2 }}>Viele Shops schicken keine Zustellmail – die kommt vom Paketdienst. Kurz bestätigen, dann stimmt der Status.</Text>
+              <Text style={{ fontSize: 13, lineHeight: 19, color: C.ink2 }}>Aus deinen Mails geht das nicht hervor – viele Shops schicken keine Zustellmail. Kurz bestätigen, dann stimmt der Status.</Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <Button title="Ist angekommen" onPress={() => feedback('delivered')} loading={busy === 'delivered'} style={{ flex: 1 }} />
                 <Button title="Fehlt noch" variant="secondary" onPress={() => feedback('missing')} loading={busy === 'missing'} style={{ flex: 1 }} />

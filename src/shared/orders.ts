@@ -129,8 +129,8 @@ export const STATUS_LABEL: Record<DisplayStatus, string> = {
   shipped: 'Unterwegs',
   delayed: 'Verzögert',
   pickup_ready: 'Abholbereit',
-  delivered: 'Zugestellt',
-  likely_delivered: 'Vermutlich zugestellt',
+  delivered: 'Angekommen',
+  unclear: 'Unklar',
   missing: 'Lieferung fehlt',
   return_requested: 'Retoure angemeldet',
   returned: 'Retoure angekommen',
@@ -155,15 +155,16 @@ export const EVENT_TITLE: Record<EventKind, string> = {
   message: 'Nachricht vom Shop',
 };
 
-/** Nach so vielen Tagen ohne Zustellmail gilt eine versendete Bestellung als vermutlich angekommen. */
-export const LIKELY_DELIVERED_DAYS = 6;
+/** Nach so vielen Tagen ohne neue Mail ist der Status nicht mehr eindeutig. */
+export const UNCLEAR_AFTER_SHIPPED_DAYS = 6;
+export const UNCLEAR_AFTER_ORDERED_DAYS = 10;
 
 type HintFields = Pick<OrderDoc, 'status' | 'orderedAt' | 'shippedAt' | 'lastEventAt' | 'returnRequestedAt' | 'returnReceivedAt' | 'missingOrderMail' | 'expectedDelivery' | 'userReportedMissingAt'>;
 
 /**
- * Status für die Anzeige. Viele Shops schicken keine Zustellmail (die kommt vom Paketdienst und
- * wird oft gelöscht). Deshalb gilt eine versendete Bestellung nach ein paar Tagen als
- * „vermutlich zugestellt“ – außer der Nutzer hat „Fehlt noch“ gemeldet.
+ * Status für die Anzeige – kein Raten: Er kommt nur aus den Mails. Kommt nach dem Versand
+ * 6 Tage keine neue Mail (oder nach der Bestellung 10 Tage keine Versandmail), ist er „unklar“
+ * und der Nutzer wird gefragt. „Fehlt noch“ vom Nutzer macht daraus „missing“.
  */
 export function displayStatus(o: HintFields, now: number): DisplayStatus {
   const open = o.status === 'shipped' || o.status === 'delayed' || o.status === 'ordered';
@@ -172,8 +173,9 @@ export function displayStatus(o: HintFields, now: number): DisplayStatus {
     const ref = o.status === 'delayed' ? o.lastEventAt : (o.shippedAt ?? o.lastEventAt);
     const expected = o.expectedDelivery ? Date.parse(o.expectedDelivery) : NaN;
     const pastExpected = !Number.isNaN(expected) && now > expected + 2 * DAY;
-    if (pastExpected || now - ref > LIKELY_DELIVERED_DAYS * DAY) return 'likely_delivered';
+    if (pastExpected || now - ref > UNCLEAR_AFTER_SHIPPED_DAYS * DAY) return 'unclear';
   }
+  if (o.status === 'ordered' && now - o.orderedAt > UNCLEAR_AFTER_ORDERED_DAYS * DAY) return 'unclear';
   return o.status;
 }
 
@@ -183,12 +185,10 @@ export function openHint(o: HintFields, now: number): { text: string; attention:
   switch (displayStatus(o, now)) {
     case 'missing':
       return { text: 'Du hast gemeldet, dass die Lieferung noch fehlt.', attention: true };
-    case 'likely_delivered':
-      return { text: 'Keine Zustellmail – vermutlich angekommen. Stimmt das?', attention: false };
+    case 'unclear':
+      return { text: `Seit ${days(Math.max(o.lastEventAt, o.orderedAt))} Tagen keine neue Mail – ob die Lieferung angekommen ist, geht aus deinen Mails nicht hervor.`, attention: true };
     case 'ordered':
-      return days(o.orderedAt) > 10
-        ? { text: `Seit ${days(o.orderedAt)} Tagen keine Versandmail.`, attention: true }
-        : { text: 'Versand steht noch aus.', attention: false };
+      return { text: 'Versand steht noch aus.', attention: false };
     case 'preorder':
       return { text: o.expectedDelivery ? `Vorbestellt – Lieferung ab ${formatIsoDate(o.expectedDelivery)}.` : 'Vorbestellt – Versand folgt.', attention: false };
     case 'shipped':

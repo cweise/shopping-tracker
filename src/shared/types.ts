@@ -56,8 +56,8 @@ export type OrderStatus =
   | 'refunded'
   | 'cancelled';
 
-/** Was die App anzeigt: Status aus den Mails, ergänzt um Annahmen und Rückmeldungen des Nutzers */
-export type DisplayStatus = OrderStatus | 'likely_delivered' | 'missing';
+/** Was die App anzeigt: Status aus den Mails – oder „unklar“, wenn die Mails es nicht hergeben – plus Rückmeldungen des Nutzers */
+export type DisplayStatus = OrderStatus | 'unclear' | 'missing';
 
 /** So liegt eine Bestellung in Firestore: users/{uid}/orders/{orderId} */
 export interface OrderDoc {

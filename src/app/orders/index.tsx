@@ -2,12 +2,12 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge, Card, Logo, s as ui } from '@/components/ui';
+import { Card, s as ui } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useOrders, useUser } from '@/lib/data';
-import { monthLabel, dayLabel, STATUS_COLOR } from '@/lib/status';
+import { monthLabel, STATUS_COLOR } from '@/lib/status';
 import { C, font } from '@/lib/theme';
-import { displayStatus, formatMoney, openHint, STATUS_LABEL } from '@/shared/orders';
+import { displayStatus, formatMoney, STATUS_LABEL } from '@/shared/orders';
 
 export default function Orders() {
   const { user } = useUser();
@@ -60,23 +60,19 @@ export default function Orders() {
               <Card>
                 {g.items.map((o, i) => {
                   const ds = displayStatus(o, now);
-                  const [bg, fg] = STATUS_COLOR[ds];
-                  const hint = openHint(o, now);
+                  const [bg] = STATUS_COLOR[ds];
                   const item = o.items.map((x) => x.name).join(', ') || o.orderNumbers[0] || '';
                   return (
                     <Pressable key={o.id} accessibilityRole="button" onPress={() => router.push(`/orders/${o.id}`)}
                       style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 13, borderBottomWidth: i < g.items.length - 1 ? 1 : 0, borderBottomColor: C.line, backgroundColor: pressed ? '#FAFAF8' : C.card })}>
-                      <Logo name={o.shop} />
                       <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: '600', color: C.ink }}>
-                          {o.shop} <Text style={{ fontWeight: '400', color: C.muted, fontSize: 12 }}>· {dayLabel(o.orderedAt)}</Text>
-                        </Text>
+                        <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: '600', color: C.ink }}>{o.shop}</Text>
                         <Text numberOfLines={1} style={{ fontSize: 12, color: C.ink2 }}>{item}</Text>
-                        {hint?.attention ? <Text numberOfLines={1} style={{ fontSize: 11, color: C.warn, marginTop: 2 }}>{hint.text}</Text> : null}
                       </View>
+                      {/* Status ist die wichtigste Info: oben rechts, farbig hinterlegt; Betrag klein darunter */}
                       <View style={{ alignItems: 'flex-end', gap: 3 }}>
-                        <Text style={{ fontSize: 14, fontWeight: '600', color: C.ink }}>{formatMoney(o.total, o.currency)}</Text>
-                        <Badge label={STATUS_LABEL[ds]} bg={bg} fg={fg} />
+                        <Text style={{ fontSize: 13, fontWeight: '600', color: C.ink, backgroundColor: bg, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' }}>{STATUS_LABEL[ds]}</Text>
+                        <Text style={{ fontSize: 12, color: C.muted }}>{formatMoney(o.total, o.currency)}</Text>
                       </View>
                     </Pressable>
                   );
