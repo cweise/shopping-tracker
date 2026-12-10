@@ -15,7 +15,7 @@ export default function OrderDetail() {
   const { order, events } = useOrder(user?.uid, id);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const feedback = async (action: 'delivered' | 'missing' | 'undo_missing') => {
+  const feedback = async (action: 'delivered' | 'picked_up' | 'missing' | 'undo_missing') => {
     setBusy(action); setErr(null);
     try { await api('orders/feedback', { orderId: id, action }); } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
   };
@@ -58,6 +58,13 @@ export default function OrderDetail() {
                 <Button title="Ist angekommen" onPress={() => feedback('delivered')} loading={busy === 'delivered'} style={{ flex: 1 }} />
                 <Button title="Fehlt noch" variant="secondary" onPress={() => feedback('missing')} loading={busy === 'missing'} style={{ flex: 1 }} />
               </View>
+            </Card>
+          ) : null}
+          {ds === 'pickup_ready' ? (
+            <Card style={{ padding: 16, gap: 10 }}>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: C.ink }}>Schon abgeholt?</Text>
+              <Text style={{ fontSize: 13, lineHeight: 19, color: C.ink2 }}>Über die Abholung kommt keine Mail. Kurz bestätigen, dann steht die Bestellung auf „Angekommen“.</Text>
+              <Button title="Abgeholt" onPress={() => feedback('picked_up')} loading={busy === 'picked_up'} />
             </Card>
           ) : null}
           {ds === 'missing' ? (
