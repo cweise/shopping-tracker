@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyEvent, deriveStatus, findMatch, openHint, shopKey, type MatchCandidate } from '../src/shared/orders';
+import { applyEvent, deriveStatus, displayStatus, findMatch, openHint, shopKey, type MatchCandidate } from '../src/shared/orders';
 import type { ExtractedEvent, OrderDoc } from '../src/shared/types';
 
 const DAY = 86_400_000;
@@ -71,5 +71,35 @@ describe('Status und Hinweise', () => {
     const o = build([[ev({ kind: 'shipped', shop: 'Amazon', items: [{ name: 'Druckerpatronen', quantity: null, price: null }] }), T0]]);
     expect(o.missingOrderMail).toBe(true);
     expect(o.status).toBe('shipped');
+  });
+});
+
+describe('Lieferung ohne Zustellmail – kein Raten', () => {
+  const shipped = build([
+    [ev({ shop: 'LEGO', orderNumber: 'T1', total: 119.99, currency: 'EUR' }), T0],
+    [ev({ kind: 'shipped', shop: 'LEGO', orderNumber: 'T1', trackingNumber: '00340434512296940248', carrier: 'DHL' }), T0 + DAY],
+  ]);
+  it('ist kurz nach Versand „unterwegs“ ohne Warnung', () => {
+    expect(displayStatus(shipped, T0 + 3 * DAY)).toBe('shipped');
+    expect(openHint(shipped, T0 + 3 * DAY)?.attention).toBe(false);
+  });
+  it('rät nicht: nach 6 Tagen ohne neue Mail ist der Status „unklar“', () => {
+    expect(displayStatus(shipped, T0 + 10 * DAY)).toBe('unclear');
+    expect(openHint(shipped, T0 + 10 * DAY)).toEqual({ text: 'Seit 9 Tagen keine neue Mail – ob die Lieferung angekommen ist, geht aus deinen Mails nicht hervor.', attention: true });
+  });
+  it('ist auch ohne Versandmail nach 10 Tagen „unklar“', () => {
+    const ordered = build([[ev({ shop: 'Sneakerei', orderNumber: 'S1' }), T0]]);
+    expect(displayStatus(ordered, T0 + 5 * DAY)).toBe('ordered');
+    expect(displayStatus(ordered, T0 + 11 * DAY)).toBe('unclear');
+  });
+  it('wird zum Problem, wenn der Nutzer „Fehlt noch“ meldet', () => {
+    const o = { ...shipped, userReportedMissingAt: T0 + 9 * DAY };
+    expect(displayStatus(o, T0 + 10 * DAY)).toBe('missing');
+    expect(openHint(o, T0 + 10 * DAY)?.attention).toBe(true);
+  });
+  it('ordnet eine DHL-Mail über die Sendungsnummer zu, auch mit anderem Shopnamen', () => {
+    expect(shipped.trackingNumbers).toEqual(['00340434512296940248']);
+    const dhl = ev({ kind: 'delivered', shop: 'LEGO System A/S', trackingNumber: '0034 0434 5122 9694 0248' });
+    expect(findMatch(dhl, T0 + 3 * DAY, [{ id: 'L', order: shipped }])).toBe('L');
   });
 });

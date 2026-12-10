@@ -1,13 +1,15 @@
-import type { OrderStatus } from '@/shared/types';
+import type { DisplayStatus } from '@/shared/types';
 import { C } from './theme';
 
-export const STATUS_COLOR: Record<OrderStatus, [string, string]> = {
+export const STATUS_COLOR: Record<DisplayStatus, [string, string]> = {
   ordered: [C.blueSoft, C.blue],
   preorder: [C.blueSoft, C.blue],
   shipped: [C.tealSoft, C.teal],
   delayed: [C.dangerSoft, C.danger],
   pickup_ready: [C.warnSoft, C.warn],
   delivered: [C.accentSoft, C.accent],
+  unclear: [C.warnSoft, C.warn],
+  missing: [C.dangerSoft, C.danger],
   return_requested: [C.purpleSoft, C.purple],
   returned: [C.purpleSoft, C.purple],
   refunded: [C.tealSoft, C.teal],

@@ -56,11 +56,16 @@ export type OrderStatus =
   | 'refunded'
   | 'cancelled';
 
+/** Was die App anzeigt: Status aus den Mails – oder „unklar“, wenn die Mails es nicht hergeben – plus Rückmeldungen des Nutzers */
+export type DisplayStatus = OrderStatus | 'unclear' | 'missing';
+
 /** So liegt eine Bestellung in Firestore: users/{uid}/orders/{orderId} */
 export interface OrderDoc {
   shop: string;
   shopKey: string;
   orderNumbers: string[];
+  /** Sendungsnummern aus Versand-/Paketdienst-Mails – verknüpfen DHL & Co. mit der Bestellung */
+  trackingNumbers?: string[];
   items: ExtractedItem[];
   total: number | null;
   currency: string | null;
@@ -74,6 +79,9 @@ export interface OrderDoc {
   returnReceivedAt: number | null;
   refundedAt: number | null;
   expectedDelivery: string | null;
+  /** vom Nutzer bestätigt bzw. als fehlend gemeldet (ms) */
+  userConfirmedDeliveredAt?: number | null;
+  userReportedMissingAt?: number | null;
   /** true, wenn wir nur Folge-Mails (z. B. Versand) gefunden haben, aber keine Bestellmail */
   missingOrderMail: boolean;
   lastEventAt: number;
