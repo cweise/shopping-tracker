@@ -110,3 +110,18 @@ describe('Abholung', () => {
     expect(deriveStatus(kinds)).toBe('delivered');
   });
 });
+
+describe('Zahlart', () => {
+  it('zeigt die Zahlart schlicht ohne Kartendetails', async () => {
+    const { payLabel } = await import('../src/shared/orders');
+    expect(payLabel('Visa endet auf 1234')).toBe('Kreditkarte');
+    expect(payLabel('Mastercard')).toBe('Kreditkarte');
+    expect(payLabel('Barclaycard')).toBe('Kreditkarte');
+    expect(payLabel('PayPal (Später bezahlen)')).toBe('PayPal');
+    expect(payLabel('Apple Pay')).toBe('Apple Pay');
+    expect(payLabel('Kauf auf Rechnung (Klarna)')).toBe('Rechnung');
+    expect(payLabel('SEPA-Lastschrift')).toBe('Lastschrift');
+    expect(payLabel('Vorkasse')).toBe('Überweisung');
+    expect(payLabel(null)).toBeNull();
+  });
+});

@@ -326,3 +326,21 @@ export function applyEvent(prev: OrderDoc | null, ev: ExtractedEvent, at: number
   o.updatedAt = Date.now();
   return o;
 }
+
+/** Zahlart schlicht anzeigen: Kreditkarte, PayPal, Rechnung … – ohne Kartendetails. */
+export function payLabel(method: string | null | undefined): string | null {
+  if (!method) return null;
+  const m = method.toLowerCase();
+  if (/apple\s*pay/.test(m)) return 'Apple Pay';
+  if (/google\s*pay/.test(m)) return 'Google Pay';
+  if (/amazon\s*pay/.test(m)) return 'Amazon Pay';
+  if (/paypal/.test(m)) return 'PayPal';
+  if (/(gutschein|geschenkkarte|gift)/.test(m)) return 'Gutschein';
+  if (/(girocard|ec-karte|\bec\b|maestro|v\s?pay)/.test(m)) return 'Girocard';
+  if (/(visa|master|amex|american express|kredit|credit|karte|card)/.test(m)) return 'Kreditkarte';
+  if (/(lastschrift|sepa|direct debit|bankeinzug)/.test(m)) return 'Lastschrift';
+  if (/(rechnung|invoice|klarna|ratepay|billie)/.test(m)) return 'Rechnung';
+  if (/(überweisung|ueberweisung|vorkasse|sofort|bank transfer|wero)/.test(m)) return 'Überweisung';
+  if (/(\bbar\b|barzahlung|nachnahme|vor ort|cash)/.test(m)) return 'Vor Ort';
+  return method.length > 18 ? method.slice(0, 18) + '…' : method;
+}

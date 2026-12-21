@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { useOrders, useUser } from '@/lib/data';
 import { monthLabel, STATUS_COLOR } from '@/lib/status';
 import { C, font } from '@/lib/theme';
-import { displayStatus, formatMoney, STATUS_LABEL } from '@/shared/orders';
+import { displayStatus, formatMoney, payLabel, STATUS_LABEL } from '@/shared/orders';
 
 export default function Orders() {
   const { user } = useUser();
@@ -69,10 +69,11 @@ export default function Orders() {
                         <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: '600', color: C.ink }}>{o.shop}</Text>
                         <Text numberOfLines={1} style={{ fontSize: 12, color: C.ink2 }}>{item}</Text>
                       </View>
-                      {/* Status ist die wichtigste Info: oben rechts, farbig hinterlegt; Betrag klein darunter */}
+                      {/* Rechts: Status (farbig hinterlegt), darunter Betrag und Zahlart */}
                       <View style={{ alignItems: 'flex-end', gap: 3 }}>
                         <Text style={{ fontSize: 13, fontWeight: '600', color: C.ink, backgroundColor: bg, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' }}>{STATUS_LABEL[ds]}</Text>
-                        <Text style={{ fontSize: 12, color: C.muted }}>{formatMoney(o.total, o.currency)}</Text>
+                        <Text style={{ fontSize: 14, fontWeight: '600', color: C.ink, marginTop: 2 }}>{formatMoney(o.total, o.currency)}</Text>
+                        {payLabel(o.paymentMethod) ? <Text style={{ fontSize: 12, color: C.muted }}>{payLabel(o.paymentMethod)}</Text> : null}
                       </View>
                     </Pressable>
                   );

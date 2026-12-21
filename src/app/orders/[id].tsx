@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { useOrder, useUser } from '@/lib/data';
 import { KIND_COLOR, STATUS_COLOR, timeLabel } from '@/lib/status';
 import { C, font } from '@/lib/theme';
-import { displayStatus, formatMoney, openHint, STATUS_LABEL } from '@/shared/orders';
+import { displayStatus, formatMoney, payLabel, openHint, STATUS_LABEL } from '@/shared/orders';
 
 export default function OrderDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -46,7 +46,7 @@ export default function OrderDetail() {
           </View>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Meta label="Betrag" value={formatMoney(order.total, order.currency)} />
-            <Meta label="Bezahlt mit" value={order.paymentMethod ?? '–'} />
+            <Meta label="Bezahlt mit" value={payLabel(order.paymentMethod) ?? '–'} />
             <Meta label="Bestellnr." value={order.orderNumbers[0] ?? '–'} />
           </View>
           <Badge label={STATUS_LABEL[ds]} bg={bg} fg={C.ink} />
